@@ -118,6 +118,7 @@ set(cf_sources
 	${cf_c_sources}
 	# CFStubs.m
 	NSArray.m
+	NSEmptyCollections.m
 	NSAttributedString.m
 	NSBlock.m
 	NSCache.m
