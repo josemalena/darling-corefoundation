@@ -17,22 +17,34 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// El arreglo y el diccionario vacíos de los literales @[] y @{}. Con mínimo
-// macOS 11, clang no llama a +array ni a +dictionary: usa la dirección de
-// __NSArray0__struct y __NSDictionary0__struct, que dyld busca en
-// CoreFoundation. Cada uno es un objeto fijo, solo el isa, de una clase sin
-// elementos. No están en el heap: retain y release no hacen nada.
+// Los literales de colección que clang emite con mínimo macOS 11, que dyld
+// busca en CoreFoundation:
+// - @[] y @{}: la dirección de __NSArray0__struct y __NSDictionary0__struct,
+//   un objeto fijo (solo el isa) de una clase sin elementos;
+// - @[…] con elementos constantes: un NSConstantArray en __DATA (isa, cuenta
+//   y puntero a los objetos; el layout lo pone el compilador).
+// NSConstantDictionary (@{…}) queda pendiente: no lo pide ninguna app
+// probada y su layout no está verificado.
+// Ninguno está en el heap: retain y release no hacen nada.
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSEnumerator.h>
 #import <Foundation/NSException.h>
 #include <limits.h>
+#include <string.h>
 
 @interface __NSArray0 : NSArray
 @end
 
 @interface __NSDictionary0 : NSDictionary
+@end
+
+@interface NSConstantArray : NSArray
+{
+    NSUInteger _count;
+    const id *_objects;
+}
 @end
 
 extern char __NSArray0_clase __asm__("_OBJC_CLASS_$___NSArray0");
@@ -84,6 +96,32 @@ NS_VACIO_SIN_CONTEO
 - (NSEnumerator *)keyEnumerator
 {
     return [(NSArray *)&__NSArray0__struct objectEnumerator];
+}
+
+@end
+
+@implementation NSConstantArray
+
+NS_VACIO_SIN_CONTEO
+
+- (NSUInteger)count
+{
+    return _count;
+}
+
+- (id)objectAtIndex:(NSUInteger)index
+{
+    if (index >= _count)
+        [NSException raise:NSRangeException format:@"*** -[NSConstantArray objectAtIndex:]: index %lu beyond bounds [0 .. %lu]",
+            (unsigned long)index, (unsigned long)_count - 1];
+    return _objects[index];
+}
+
+- (void)getObjects:(id *)objects range:(NSRange)range
+{
+    if (NSMaxRange(range) > _count)
+        [NSException raise:NSRangeException format:@"*** -[NSConstantArray getObjects:range:]: range beyond bounds"];
+    memcpy(objects, _objects + range.location, range.length * sizeof(id));
 }
 
 @end
